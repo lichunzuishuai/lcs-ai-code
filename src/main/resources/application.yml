@@ -1,0 +1,33 @@
+spring:
+  application:
+    name: lcs-ai-code-backend
+  datasource:
+    driver-class-name: com.mysql.cj.jdbc.Driver
+    url: jdbc:mysql://localhost:3306/lcs_ai_code?serverTimezone=Asia/Shanghai&useUnicode=true&characterEncoding=utf-8&allowMultiQueries=true
+    username: root
+    password: 123456
+server:
+  port: 8123
+  servlet:
+    context-path: /api
+# springdoc-openapi
+springdoc:
+  group-configs:
+    - group: 'default'
+      packages-to-scan: com.lcs.lcsaicode.controller
+# knife4j
+knife4j:
+  enable: true
+  setting:
+    language: zh_cn
+
+# MyBatis-Flex 配置
+mybatis-flex:
+  configuration:
+    log-impl: org.apache.ibatis.logging.stdout.StdOutImpl  # 控制台输出 SQL
+
+# 日志配置（可选，更精细的控制）
+logging:
+  level:
+    com.lcs.lcsaicode.mapper: debug  # 设置 mapper 包的日志级别为 debug
+
