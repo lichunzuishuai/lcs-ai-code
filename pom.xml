@@ -16,6 +16,23 @@
     <properties>
         <java.version>21</java.version>
     </properties>
+
+    <!--修复trae和cursor等ai编辑工具打开项目pom.xml报错的方法-->
+    <repositories>
+        <repository>
+            <id>aliyun</id>
+            <url>https://maven.aliyun.com/repository/public</url>
+        </repository>
+    </repositories>
+
+    <pluginRepositories>
+        <pluginRepository>
+            <id>aliyun-plugin</id>
+            <url>https://maven.aliyun.com/repository/public</url>
+        </pluginRepository>
+    </pluginRepositories>
+    <!--修复trae和cursor等ai编辑工具打开项目pom.xml报错的方法-->
+
     <dependencies>
         <!--hutool-->
         <dependency>

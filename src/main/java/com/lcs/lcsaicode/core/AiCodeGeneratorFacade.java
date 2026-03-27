@@ -3,6 +3,8 @@ package com.lcs.lcsaicode.core;
 import com.lcs.lcsaicode.ai.AiCodeGeneratorService;
 import com.lcs.lcsaicode.ai.model.HtmlCodeResult;
 import com.lcs.lcsaicode.ai.model.MultiFileCodeResult;
+import com.lcs.lcsaicode.core.parser.CodeParserExecutor;
+import com.lcs.lcsaicode.core.saver.CodeFileSaverExecutor;
 import com.lcs.lcsaicode.exception.BusinessException;
 import com.lcs.lcsaicode.exception.ErrorCode;
 import com.lcs.lcsaicode.model.enums.CodeGenTypeEnum;
@@ -35,8 +37,14 @@ public class AiCodeGeneratorFacade {
             throw new BusinessException(ErrorCode.PARAMS_ERROR, "生成类型不能为空");
         }
         return switch (codeGenType) {
-            case HTML -> generateAndSaveHtmlCode(userMessage);
-            case MULTI_FILE -> generateAndSaveMultiFileCode(userMessage);
+            case HTML -> {
+                HtmlCodeResult result = aiCodeGeneratorService.generateHtmlCode(userMessage);
+                yield CodeFileSaver.saveHtmlCodeResult(result);
+            }
+            case MULTI_FILE -> {
+                MultiFileCodeResult result = aiCodeGeneratorService.generateMultiFileCode(userMessage);
+                yield CodeFileSaver.saveMultiFileCodeResult(result);
+            }
             default -> {
                 String message = "不支持的生成类型" + codeGenType.getValue();
                 throw new BusinessException(ErrorCode.SYSTEM_ERROR, message);
@@ -56,8 +64,14 @@ public class AiCodeGeneratorFacade {
             throw new BusinessException(ErrorCode.PARAMS_ERROR, "生成类型不能为空");
         }
         return switch (codeGenType) {
-            case HTML -> generateAndSaveHtmlCodeStream(userMessage);
-            case MULTI_FILE -> generateAndSaveMultiFileCodeStream(userMessage);
+            case HTML -> {
+                Flux<String> flux = aiCodeGeneratorService.generateHtmlCodeStream(userMessage);
+                yield processCodeStream(flux,codeGenType);
+            }
+            case MULTI_FILE -> {
+                Flux<String> flux = aiCodeGeneratorService.generateMultiFileCodeStream(userMessage);
+                yield processCodeStream(flux,codeGenType);
+            }
             default -> {
                 String message = "不支持的生成类型" + codeGenType.getValue();
                 throw new BusinessException(ErrorCode.SYSTEM_ERROR, message);
@@ -67,40 +81,12 @@ public class AiCodeGeneratorFacade {
 
 
     /**
-     * 生成并保存 HTML 代码(流式)
-     *
-     * @param userMessage
-     * @return
-     */
-    private Flux<String> generateAndSaveHtmlCodeStream(String userMessage) {
-        Flux<String> flux = aiCodeGeneratorService.generateHtmlCodeStream(userMessage);
-        //当流式返回生成代码完成后，在保存代码
-        StringBuilder codeBuilder = new StringBuilder();
-        return flux.doOnNext(chunk -> {
-            //实时收集生成的代码
-            codeBuilder.append(chunk);
-        }).doOnComplete(() -> {
-            File file = null;
-            try {
-                HtmlCodeResult result = CodeParser.parseHtmlCode(codeBuilder.toString());
-                file = CodeFileSaver.saveHtmlCodeResult(result);
-                log.info("保存成功：{}", file.getAbsolutePath());
-            } catch (Exception e) {
-                log.info("保存失败：{}", e.getMessage());
-            }
-
-        });
-
-    }
-
-    /**
      * 生成并保存多文件代码(流式)
      *
-     * @param userMessage
      * @return
      */
-    private Flux<String> generateAndSaveMultiFileCodeStream(String userMessage) {
-        Flux<String> flux = aiCodeGeneratorService.generateMultiFileCodeStream(userMessage);
+
+    private Flux<String> processCodeStream(Flux<String> flux,CodeGenTypeEnum codeGenType) {
         //当流式返回生成代码完成后，在保存代码
         StringBuilder codeBuilder = new StringBuilder();
         return flux.doOnNext(chunk -> {
@@ -109,8 +95,12 @@ public class AiCodeGeneratorFacade {
         }).doOnComplete(() -> {
             File file = null;
             try {
-                MultiFileCodeResult result = CodeParser.parseMultiFileCode(codeBuilder.toString());
-                file = CodeFileSaver.saveMultiFileCodeResult(result);
+                //流式返回完成后保存代码
+                String completeCode = codeBuilder.toString();
+                //解析代码为对象
+                Object objectResult = CodeParserExecutor.executeParser(completeCode, codeGenType);
+                //保存代码到文件
+                file = CodeFileSaverExecutor.executeSaver(objectResult, codeGenType);
                 log.info("保存成功：{}", file.getAbsolutePath());
             } catch (Exception e) {
                 log.info("保存失败：{}", e.getMessage());
@@ -118,28 +108,5 @@ public class AiCodeGeneratorFacade {
 
         });
     }
-
-    /**
-     * 生成并保存 HTML 代码
-     *
-     * @param userMessage
-     * @return
-     */
-    private File generateAndSaveHtmlCode(String userMessage) {
-        HtmlCodeResult result = aiCodeGeneratorService.generateHtmlCode(userMessage);
-        return CodeFileSaver.saveHtmlCodeResult(result);
-    }
-
-    /**
-     * 生成并保存多文件代码
-     *
-     * @param userMessage
-     * @return
-     */
-    private File generateAndSaveMultiFileCode(String userMessage) {
-        MultiFileCodeResult result = aiCodeGeneratorService.generateMultiFileCode(userMessage);
-        return CodeFileSaver.saveMultiFileCodeResult(result);
-    }
-
 
 }
