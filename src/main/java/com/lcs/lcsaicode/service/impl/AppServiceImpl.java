@@ -2,11 +2,17 @@ package com.lcs.lcsaicode.service.impl;
 
 import cn.hutool.core.bean.BeanUtil;
 import cn.hutool.core.collection.CollUtil;
+import cn.hutool.core.io.FileUtil;
+import cn.hutool.core.util.RandomUtil;
+import cn.hutool.core.util.StrUtil;
+import com.lcs.lcsaicode.constant.AppConstant;
+import com.lcs.lcsaicode.core.AiCodeGeneratorFacade;
 import com.lcs.lcsaicode.exception.BusinessException;
 import com.lcs.lcsaicode.exception.ErrorCode;
 import com.lcs.lcsaicode.exception.ThrowUtils;
 import com.lcs.lcsaicode.model.dto.app.AppQueryRequest;
 import com.lcs.lcsaicode.model.entity.User;
+import com.lcs.lcsaicode.model.enums.CodeGenTypeEnum;
 import com.lcs.lcsaicode.model.vo.AppVO;
 import com.lcs.lcsaicode.model.vo.UserVO;
 import com.lcs.lcsaicode.service.UserService;
@@ -18,7 +24,10 @@ import com.lcs.lcsaicode.service.AppService;
 import jakarta.annotation.Resource;
 import org.springframework.stereotype.Service;
 import org.springframework.web.bind.annotation.RequestBody;
+import reactor.core.publisher.Flux;
 
+import java.io.File;
+import java.time.LocalDateTime;
 import java.util.ArrayList;
 import java.util.List;
 import java.util.Map;
@@ -36,6 +45,79 @@ public class AppServiceImpl extends ServiceImpl<AppMapper, App> implements AppSe
 
     @Resource
     private UserService userService;
+
+    @Resource
+    private AiCodeGeneratorFacade aiCodeGeneratorFacade;
+
+    /**
+     * 聊天生成代码
+     *
+     * @param appId       应用Id
+     * @param userMessage 用户提示词
+     * @param loginUser   登录用户
+     * @return
+     */
+    @Override
+    public Flux<String> chatToGenCode(Long appId, String userMessage, User loginUser) {
+        //参数校验
+        ThrowUtils.throwIf(appId == null || appId <= 0, ErrorCode.NOT_FOUND_ERROR, "应用ID不能为空");
+        ThrowUtils.throwIf(StrUtil.isEmpty(userMessage), ErrorCode.PARAMS_ERROR, "用户提示词不能为空");
+        //判断用户是否有权限
+        App app = this.getById(appId);
+        if (!app.getUserId().equals(loginUser.getId())) {
+            throw new BusinessException(ErrorCode.NO_AUTH_ERROR);
+        }
+        //获取应用的代码生成类型
+        CodeGenTypeEnum enumByValue = CodeGenTypeEnum.getEnumByValue(app.getCodeGenType());
+        ThrowUtils.throwIf(enumByValue == null, ErrorCode.PARAMS_ERROR, "代码生成类型错误");
+        //调用ai生成代码
+        return aiCodeGeneratorFacade.generateAndSaveCodeStream(userMessage, enumByValue, appId);
+    }
+
+    @Override
+    public String deployApp(Long appId, User loginUser) {
+        //1.参数校验
+        ThrowUtils.throwIf(appId == null || appId <= 0, ErrorCode.NOT_FOUND_ERROR, "应用ID不能为空");
+        ThrowUtils.throwIf(loginUser == null, ErrorCode.NOT_LOGIN_ERROR, "未登录");
+        //2.查询应用信息
+        App app = this.getById(appId);
+        ThrowUtils.throwIf(app == null, ErrorCode.NOT_FOUND_ERROR, "应用不存在");
+        //3.权限校验，仅本人可以部署自己的应用
+        if (!app.getUserId().equals(loginUser.getId())) {
+            throw new BusinessException(ErrorCode.NO_AUTH_ERROR, "无权限部署该应用");
+        }
+        //4.检查是否已有deployKey
+        String deployKey = app.getDeployKey();
+        if (StrUtil.isEmpty(deployKey)) {
+            //如果没有，生成六位deployKey
+            deployKey = RandomUtil.randomString(6);
+        }
+        //5.获取代码生成类型，获取原始代码生成路径（应用访问目录）
+        String codeGenType = app.getCodeGenType();
+        String sourceDirName = codeGenType + "_" + appId;
+        String sourceDirPath = AppConstant.CODE_OUTPUT_ROOT_DIR + "/" + sourceDirName;
+        //6.检查路径是否存存在
+        File sourceDir = new File(sourceDirPath);
+        if (!sourceDir.exists() || !sourceDir.isDirectory()) {
+            throw new BusinessException(ErrorCode.SYSTEM_ERROR, "应用代码路径不存在，请先生成应用");
+        }
+        //7.复制文件到部署目录
+        String deployDirName = AppConstant.CODE_DEPLOY_ROOT_DIR + File.separator + deployKey;
+        try {
+            FileUtil.copyContent(sourceDir, new File(deployDirName), true);
+        } catch (Exception e) {
+            throw new BusinessException(ErrorCode.SYSTEM_ERROR, "复制文件失败");
+        }
+        //8.更新数据库
+        App appUpdate = new App();
+        appUpdate.setId(appId);
+        appUpdate.setDeployKey(deployKey);
+        appUpdate.setDeployedTime(LocalDateTime.now());
+        boolean update = this.updateById(appUpdate);
+        ThrowUtils.throwIf(!update, ErrorCode.SYSTEM_ERROR, "更新数据库失败");
+        //9.返回可访问的URL
+        return String.format("%s/%s", AppConstant.CODE_DEPLOY_HOST, deployKey);
+    }
 
     /**
      * 获取应用详情

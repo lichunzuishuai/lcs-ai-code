@@ -2,6 +2,7 @@ package com.lcs.lcsaicode.controller;
 
 import cn.hutool.core.bean.BeanUtil;
 import cn.hutool.core.util.StrUtil;
+import cn.hutool.json.JSONUtil;
 import com.lcs.lcsaicode.annotation.AuthCheck;
 import com.lcs.lcsaicode.common.BaseResponse;
 import com.lcs.lcsaicode.common.DeleteRequest;
@@ -11,10 +12,7 @@ import com.lcs.lcsaicode.constant.UserConstant;
 import com.lcs.lcsaicode.exception.BusinessException;
 import com.lcs.lcsaicode.exception.ErrorCode;
 import com.lcs.lcsaicode.exception.ThrowUtils;
-import com.lcs.lcsaicode.model.dto.app.AppAddRequest;
-import com.lcs.lcsaicode.model.dto.app.AppAdminUpdateRequest;
-import com.lcs.lcsaicode.model.dto.app.AppQueryRequest;
-import com.lcs.lcsaicode.model.dto.app.AppUpdateRequest;
+import com.lcs.lcsaicode.model.dto.app.*;
 import com.lcs.lcsaicode.model.entity.User;
 import com.lcs.lcsaicode.model.enums.CodeGenTypeEnum;
 import com.lcs.lcsaicode.model.vo.AppVO;
@@ -24,12 +22,17 @@ import com.mybatisflex.core.query.QueryWrapper;
 import jakarta.annotation.Resource;
 import jakarta.servlet.http.HttpServletRequest;
 import org.springframework.beans.BeanUtils;
+import org.springframework.http.MediaType;
+import org.springframework.http.codec.ServerSentEvent;
 import org.springframework.web.bind.annotation.*;
 import com.lcs.lcsaicode.model.entity.App;
 import com.lcs.lcsaicode.service.AppService;
+import reactor.core.publisher.Flux;
+import reactor.core.publisher.Mono;
 
 import java.time.LocalDateTime;
 import java.util.List;
+import java.util.Map;
 
 /**
  * 应用 控制层。
@@ -46,6 +49,59 @@ public class AppController {
 
     @Resource
     private UserService userService;
+
+    /**
+     * 聊天生成代码
+     *
+     * @param appId
+     * @param userMessage
+     * @param request
+     * @return
+     */
+    @GetMapping(value = "chat/gen/code", produces = MediaType.TEXT_EVENT_STREAM_VALUE)
+    public Flux<ServerSentEvent<String>> chatGenCode(@RequestParam Long appId, @RequestParam String userMessage, HttpServletRequest request) {
+        //参数校验
+        ThrowUtils.throwIf(appId == null || appId <= 0, ErrorCode.PARAMS_ERROR);
+        ThrowUtils.throwIf(StrUtil.isBlank(userMessage), ErrorCode.PARAMS_ERROR, "请输入用户提示词");
+        //获取登录用信息
+        User loginUser = userService.getLoginUser(request);
+        ThrowUtils.throwIf(loginUser == null, ErrorCode.NOT_LOGIN_ERROR);
+        //调用聊天生成代码
+        Flux<String> contentFlux = appService.chatToGenCode(appId, userMessage, loginUser);
+        return contentFlux
+                .map(flux -> {
+                    Map<String, String> wrapper = Map.of("d", flux);
+                    String jsonStr = JSONUtil.toJsonStr(wrapper);
+                    return ServerSentEvent.<String>builder()
+                            .data(jsonStr)
+                            .build();
+                }).concatWith(Mono.just(
+                        //流式响应结束事件
+                        ServerSentEvent.<String>builder()
+                                .event("done")
+                                .build()));
+    }
+
+    /**
+     * 应用部署
+     *
+     * @param appDeployRequest
+     * @param request
+     * @return
+     */
+    @PostMapping("/deploy")
+    public BaseResponse<String> deployApp(@RequestBody AppDeployRequest appDeployRequest, HttpServletRequest request) {
+        //参数校验
+        ThrowUtils.throwIf(appDeployRequest == null || appDeployRequest.getAppId() <= 0,
+                ErrorCode.PARAMS_ERROR);
+        //获取登录用信息
+        User loginUser = userService.getLoginUser(request);
+        ThrowUtils.throwIf(loginUser == null, ErrorCode.NOT_LOGIN_ERROR);
+        //调用服务部署应用
+        String deployUrl = appService.deployApp(appDeployRequest.getAppId(), loginUser);
+        //返回部署的 URL
+        return ResultUtils.success(deployUrl);
+    }
 
     /**
      * 添加应用。
@@ -87,8 +143,7 @@ public class AppController {
     @PostMapping("/update")
     public BaseResponse<Boolean> updateApp(@RequestBody AppUpdateRequest appUpdateRequest, HttpServletRequest request) {
         //参数校验
-        ThrowUtils.throwIf(appUpdateRequest == null || appUpdateRequest.getId() <= 0
-                , ErrorCode.PARAMS_ERROR);
+        ThrowUtils.throwIf(appUpdateRequest == null || appUpdateRequest.getId() <= 0, ErrorCode.PARAMS_ERROR);
         //获取登录用信息
         User loginUser = userService.getLoginUser(request);
         //构造入库对象
@@ -181,8 +236,7 @@ public class AppController {
      * @return
      */
     @PostMapping("/my/list/vo/page")
-    public BaseResponse<Page<AppVO>> listMyAppVOByPage(@RequestBody AppQueryRequest appQueryRequest,
-                                                       HttpServletRequest request) {
+    public BaseResponse<Page<AppVO>> listMyAppVOByPage(@RequestBody AppQueryRequest appQueryRequest, HttpServletRequest request) {
         ThrowUtils.throwIf(appQueryRequest == null, ErrorCode.PARAMS_ERROR);
         //获取登录用信息
         User loginUser = userService.getLoginUser(request);
@@ -230,8 +284,7 @@ public class AppController {
     @PostMapping("/admin/update")
     @AuthCheck(mustRole = UserConstant.ADMIN_ROLE)
     public BaseResponse<Boolean> updateAppByAdmin(@RequestBody AppAdminUpdateRequest appAdminUpdateRequest) {
-        ThrowUtils.throwIf(appAdminUpdateRequest == null || appAdminUpdateRequest.getId() == null
-                , ErrorCode.PARAMS_ERROR);
+        ThrowUtils.throwIf(appAdminUpdateRequest == null || appAdminUpdateRequest.getId() == null, ErrorCode.PARAMS_ERROR);
         Long id = appAdminUpdateRequest.getId();
         // 判断是否存在
         App oldApp = appService.getById(id);
