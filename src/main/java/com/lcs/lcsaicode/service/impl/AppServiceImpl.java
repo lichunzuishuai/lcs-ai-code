@@ -12,9 +12,11 @@ import com.lcs.lcsaicode.exception.ErrorCode;
 import com.lcs.lcsaicode.exception.ThrowUtils;
 import com.lcs.lcsaicode.model.dto.app.AppQueryRequest;
 import com.lcs.lcsaicode.model.entity.User;
+import com.lcs.lcsaicode.model.enums.ChatHistoryMessageTypeEnum;
 import com.lcs.lcsaicode.model.enums.CodeGenTypeEnum;
 import com.lcs.lcsaicode.model.vo.AppVO;
 import com.lcs.lcsaicode.model.vo.UserVO;
+import com.lcs.lcsaicode.service.ChatHistoryService;
 import com.lcs.lcsaicode.service.UserService;
 import com.mybatisflex.core.query.QueryWrapper;
 import com.mybatisflex.spring.service.impl.ServiceImpl;
@@ -22,11 +24,12 @@ import com.lcs.lcsaicode.model.entity.App;
 import com.lcs.lcsaicode.mapper.AppMapper;
 import com.lcs.lcsaicode.service.AppService;
 import jakarta.annotation.Resource;
+import lombok.extern.slf4j.Slf4j;
 import org.springframework.stereotype.Service;
-import org.springframework.web.bind.annotation.RequestBody;
 import reactor.core.publisher.Flux;
 
 import java.io.File;
+import java.io.Serializable;
 import java.time.LocalDateTime;
 import java.util.ArrayList;
 import java.util.List;
@@ -41,6 +44,7 @@ import java.util.stream.Collectors;
  * @since 2026-03-27
  */
 @Service
+@Slf4j
 public class AppServiceImpl extends ServiceImpl<AppMapper, App> implements AppService {
 
     @Resource
@@ -48,6 +52,8 @@ public class AppServiceImpl extends ServiceImpl<AppMapper, App> implements AppSe
 
     @Resource
     private AiCodeGeneratorFacade aiCodeGeneratorFacade;
+    @Resource
+    private ChatHistoryService chatHistoryService;
 
     /**
      * 聊天生成代码
@@ -70,8 +76,29 @@ public class AppServiceImpl extends ServiceImpl<AppMapper, App> implements AppSe
         //获取应用的代码生成类型
         CodeGenTypeEnum enumByValue = CodeGenTypeEnum.getEnumByValue(app.getCodeGenType());
         ThrowUtils.throwIf(enumByValue == null, ErrorCode.PARAMS_ERROR, "代码生成类型错误");
+        //添加用户消息到对话历史
+        chatHistoryService.addChatMessage(appId, userMessage,
+                ChatHistoryMessageTypeEnum.USER.getValue(), loginUser.getId());
         //调用ai生成代码
-        return aiCodeGeneratorFacade.generateAndSaveCodeStream(userMessage, enumByValue, appId);
+        Flux<String> contentFlux = aiCodeGeneratorFacade.generateAndSaveCodeStream(userMessage, enumByValue, appId);
+        StringBuilder aiResponseBuilder = new StringBuilder();
+        return contentFlux.map(chunk -> {
+            //实时收集生成的代码
+            aiResponseBuilder.append(chunk);
+            return chunk;
+        }).doOnComplete(() -> {
+            //流式响应完成后，添加AI消息到对话历史
+            String aiResponse = aiResponseBuilder.toString();
+            if (StrUtil.isNotBlank(aiResponse)) {
+                chatHistoryService.addChatMessage(appId, aiResponse,
+                        ChatHistoryMessageTypeEnum.AI.getValue(), loginUser.getId());
+            }
+        }).doOnError(error -> {
+            //如果AI生成代码出错，则保存错误信息到数据库
+            String errorMessage = error.getMessage();
+            chatHistoryService.addChatMessage(appId, errorMessage,
+                    ChatHistoryMessageTypeEnum.AI.getValue(), loginUser.getId());
+        });
     }
 
     @Override
@@ -194,5 +221,28 @@ public class AppServiceImpl extends ServiceImpl<AppMapper, App> implements AppSe
         return collect;
     }
 
+    /**
+     * 删除应用时关联删除聊天记录
+     *
+     * @param id
+     * @return
+     */
+    @Override
+    public boolean removeById(Serializable id) {
+        if (id == null) {
+            return false;
+        }
+        //转为 Long
+        Long appId = Long.parseLong(id.toString());
+        if (appId <= 0) {
+            return false;
+        }
+        try {
+            chatHistoryService.deleteByAppId(appId);
+        } catch (Exception e) {
+            log.info("删除应用时，删除聊天记录失败: {}", e.getMessage());
+        }
+        return super.removeById(appId);
+    }
 
 }

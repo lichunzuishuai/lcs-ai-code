@@ -1,6 +1,7 @@
 package com.lcs.lcsaicode.core;
 
 import com.lcs.lcsaicode.ai.AiCodeGeneratorService;
+import com.lcs.lcsaicode.ai.AiCodeGeneratorServiceFactory;
 import com.lcs.lcsaicode.ai.model.HtmlCodeResult;
 import com.lcs.lcsaicode.ai.model.MultiFileCodeResult;
 import com.lcs.lcsaicode.core.parser.CodeParserExecutor;
@@ -23,7 +24,7 @@ import java.io.File;
 @Slf4j
 public class AiCodeGeneratorFacade {
     @Resource
-    private AiCodeGeneratorService aiCodeGeneratorService;
+    private AiCodeGeneratorServiceFactory aiCodeGeneratorServiceFactory;
 
 
     /**
@@ -37,6 +38,8 @@ public class AiCodeGeneratorFacade {
         if (codeGenType == null) {
             throw new BusinessException(ErrorCode.PARAMS_ERROR, "生成类型不能为空");
         }
+        //根据appId获取相应的AI服务实例
+        AiCodeGeneratorService aiCodeGeneratorService = aiCodeGeneratorServiceFactory.getAiCodeGeneratorService(appId);
         return switch (codeGenType) {
             case HTML -> {
                 HtmlCodeResult result = aiCodeGeneratorService.generateHtmlCode(userMessage);
@@ -64,6 +67,8 @@ public class AiCodeGeneratorFacade {
         if (codeGenType == null) {
             throw new BusinessException(ErrorCode.PARAMS_ERROR, "生成类型不能为空");
         }
+        //根据appId获取相应的AI服务实例
+        AiCodeGeneratorService aiCodeGeneratorService = aiCodeGeneratorServiceFactory.getAiCodeGeneratorService(appId);
         return switch (codeGenType) {
             case HTML -> {
                 Flux<String> flux = aiCodeGeneratorService.generateHtmlCodeStream(userMessage);
