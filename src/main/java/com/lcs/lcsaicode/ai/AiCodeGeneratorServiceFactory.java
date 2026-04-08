@@ -2,15 +2,20 @@ package com.lcs.lcsaicode.ai;
 
 import com.github.benmanes.caffeine.cache.Cache;
 import com.github.benmanes.caffeine.cache.Caffeine;
+import com.lcs.lcsaicode.ai.tools.FileWriteTool;
+import com.lcs.lcsaicode.config.ReasoningStreamingChatModelConfig;
+import com.lcs.lcsaicode.exception.BusinessException;
+import com.lcs.lcsaicode.exception.ErrorCode;
+import com.lcs.lcsaicode.model.enums.CodeGenTypeEnum;
 import com.lcs.lcsaicode.service.ChatHistoryService;
 import dev.langchain4j.community.store.memory.chat.redis.RedisChatMemoryStore;
+import dev.langchain4j.data.message.ToolExecutionResultMessage;
 import dev.langchain4j.memory.chat.MessageWindowChatMemory;
 import dev.langchain4j.model.chat.ChatModel;
 import dev.langchain4j.model.chat.StreamingChatModel;
 import dev.langchain4j.service.AiServices;
 import jakarta.annotation.Resource;
-import org.slf4j.Logger;
-import org.slf4j.LoggerFactory;
+import lombok.extern.slf4j.Slf4j;
 import org.springframework.context.annotation.Bean;
 import org.springframework.context.annotation.Configuration;
 
@@ -20,13 +25,15 @@ import java.time.Duration;
  * AI 服务创建工厂
  */
 @Configuration
+@Slf4j
 public class AiCodeGeneratorServiceFactory {
 
-    private static final Logger log = LoggerFactory.getLogger(AiCodeGeneratorServiceFactory.class);
     @Resource
     private ChatModel chatModel;
     @Resource
-    private StreamingChatModel streamingChatModel;
+    private StreamingChatModel openAiStreamingChatModel;
+    @Resource
+    private StreamingChatModel reasoningStreamingChatModel;
     @Resource
     private RedisChatMemoryStore redisChatMemoryStore;
     @Resource
@@ -34,7 +41,7 @@ public class AiCodeGeneratorServiceFactory {
     /**
      * AI服务实例缓存
      */
-    private final Cache<Long, AiCodeGeneratorService> serviceCache = Caffeine.newBuilder()
+    private final Cache<String, AiCodeGeneratorService> serviceCache = Caffeine.newBuilder()
             .maximumSize(1000)//最大缓存数量
             .expireAfterWrite(Duration.ofMinutes(30))//写入后缓存30过期
             .expireAfterAccess(Duration.ofMinutes(10)) //访问后缓存10分钟过期
@@ -45,22 +52,40 @@ public class AiCodeGeneratorServiceFactory {
 
 
     /**
-     * 获取AI服务实例
+     * 根据 appId 获取服务（为了兼容老逻辑）
+     *
      * @param appId 应用id
      * @return AI服务实例
      */
     public AiCodeGeneratorService getAiCodeGeneratorService(long appId) {
         //解释一下这个代码：缓存中获取appId对应的AI服务实例，
         // 如果缓存中没有，则从this::createCodeGeneratorService创建一个并放入缓存中。
-        return serviceCache.get(appId,this::createCodeGeneratorService);
+        return getAiCodeGeneratorService(appId, CodeGenTypeEnum.HTML);
     }
 
     /**
-     * 创建AI服务实例
-     * @param appId 应用id
+     * 获取AI服务实例
+     *
+     * @param appId       应用id
+     * @param codeGenType 代码生成类型
      * @return AI服务实例
      */
-    private AiCodeGeneratorService createCodeGeneratorService(long appId) {
+    public AiCodeGeneratorService getAiCodeGeneratorService(long appId, CodeGenTypeEnum codeGenType) {
+        //解释一下这个代码：缓存中获取appId对应的AI服务实例，
+        // 如果缓存中没有，则从this::createCodeGeneratorService创建一个并放入缓存中。
+        String cacheKey = buildCacheKey(appId, codeGenType);
+        return serviceCache.get(cacheKey, key -> createCodeGeneratorService(appId, codeGenType));
+    }
+
+
+    /**
+     * 创建AI服务实例
+     *
+     * @param appId       应用id
+     * @param codeGenType 代码生成类型
+     * @return AI服务实例
+     */
+    private AiCodeGeneratorService createCodeGeneratorService(long appId, CodeGenTypeEnum codeGenType) {
         log.debug("创建AI服务实例，appId：{}", appId);
         MessageWindowChatMemory memory = MessageWindowChatMemory
                 .builder()
@@ -70,16 +95,45 @@ public class AiCodeGeneratorServiceFactory {
                 .build();
         //从数据库加载对话历史到记忆中
         chatHistoryService.loadChatHistoryToMemory(appId, memory, 20);
-        return AiServices.builder(AiCodeGeneratorService.class)
-                .chatModel(chatModel)
-                .streamingChatModel(streamingChatModel)
-                //根据id构建独立的聊天记忆
-                .chatMemory(memory)
-                .build();
+        return switch (codeGenType) {
+            // Vue 项目生成 ，使用推理模型和工具调用
+            case VUE_PROJECT -> AiServices.builder(AiCodeGeneratorService.class)
+                    .chatModel(chatModel)
+                    .streamingChatModel(reasoningStreamingChatModel)
+                    //根据id构建独立的聊天记忆
+                    .chatMemory(memory)
+                    .chatMemoryProvider(memoryId -> memory)
+                    .tools(new FileWriteTool())
+                    //处理工具调用幻觉问题
+                    .hallucinatedToolNameStrategy(request ->
+                            ToolExecutionResultMessage.from(request, "Error: there is no tool called " + request.name())
+                    )
+                    .build();
+            //HTML和多文件生成，使用流式模型
+            case HTML, MULTI_FILE -> AiServices.builder(AiCodeGeneratorService.class)
+                    .chatModel(chatModel)
+                    .streamingChatModel(openAiStreamingChatModel)
+                    //根据id构建独立的聊天记忆
+                    .chatMemory(memory)
+                    .build();
+            default ->
+                    throw new BusinessException(ErrorCode.SYSTEM_ERROR, "不支持的代码生成类型:" + codeGenType.getValue());
+        };
     }
 
     @Bean
     public AiCodeGeneratorService createAiCodeGeneratorService() {
         return getAiCodeGeneratorService(0);
+    }
+
+    /**
+     * 构建缓存key
+     *
+     * @param appId       应用id
+     * @param codeGenType 代码生成类型
+     * @return 缓存key
+     */
+    private String buildCacheKey(long appId, CodeGenTypeEnum codeGenType) {
+        return appId + "_" + codeGenType.getValue();
     }
 }

@@ -124,8 +124,8 @@ public class AppController {
         BeanUtils.copyProperties(appAddRequest, app);
         //应用名称暂时为prompt前十二位
         app.setAppName(initPrompt.substring(0, Math.min(initPrompt.length(), 12)));
-        //暂时设置为多文件类型
-        app.setCodeGenType(CodeGenTypeEnum.MULTI_FILE.getValue());
+        //暂时设置为VUE_PROJECT类型
+        app.setCodeGenType(CodeGenTypeEnum.VUE_PROJECT.getValue());
         //插入数据库
         boolean result = appService.save(app);
         ThrowUtils.throwIf(!result, ErrorCode.OPERATION_ERROR);

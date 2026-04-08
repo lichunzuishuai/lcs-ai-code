@@ -33,7 +33,18 @@ class AiCodeGeneratorFacadeTest {
         //拼接完整内容
         String join = String.join("", block);
         Assertions.assertNotNull(join);
-
-
     }
+    @Test
+    void generateVueProjectCodeStream() {
+        Flux<String> codeStream = aiCodeGeneratorFacade.generateAndSaveCodeStream(
+                "生成一个简单的任务记录网站Demo，总代码不能超过200行",
+                CodeGenTypeEnum.VUE_PROJECT, 2L);
+        // 阻塞等待所有数据收集完成
+        List<String> result = codeStream.collectList().block();
+        // 验证结果
+        Assertions.assertNotNull(result);
+        String completeContent = String.join("", result);
+        Assertions.assertNotNull(completeContent);
+    }
+
 }

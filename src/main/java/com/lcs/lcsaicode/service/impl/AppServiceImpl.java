@@ -7,6 +7,7 @@ import cn.hutool.core.util.RandomUtil;
 import cn.hutool.core.util.StrUtil;
 import com.lcs.lcsaicode.constant.AppConstant;
 import com.lcs.lcsaicode.core.AiCodeGeneratorFacade;
+import com.lcs.lcsaicode.core.handler.StreamHandlerExecutor;
 import com.lcs.lcsaicode.exception.BusinessException;
 import com.lcs.lcsaicode.exception.ErrorCode;
 import com.lcs.lcsaicode.exception.ThrowUtils;
@@ -54,7 +55,8 @@ public class AppServiceImpl extends ServiceImpl<AppMapper, App> implements AppSe
     private AiCodeGeneratorFacade aiCodeGeneratorFacade;
     @Resource
     private ChatHistoryService chatHistoryService;
-
+    @Resource
+    private StreamHandlerExecutor streamHandlerExecutor;
     /**
      * 聊天生成代码
      *
@@ -81,24 +83,8 @@ public class AppServiceImpl extends ServiceImpl<AppMapper, App> implements AppSe
                 ChatHistoryMessageTypeEnum.USER.getValue(), loginUser.getId());
         //调用ai生成代码
         Flux<String> contentFlux = aiCodeGeneratorFacade.generateAndSaveCodeStream(userMessage, enumByValue, appId);
-        StringBuilder aiResponseBuilder = new StringBuilder();
-        return contentFlux.map(chunk -> {
-            //实时收集生成的代码
-            aiResponseBuilder.append(chunk);
-            return chunk;
-        }).doOnComplete(() -> {
-            //流式响应完成后，添加AI消息到对话历史
-            String aiResponse = aiResponseBuilder.toString();
-            if (StrUtil.isNotBlank(aiResponse)) {
-                chatHistoryService.addChatMessage(appId, aiResponse,
-                        ChatHistoryMessageTypeEnum.AI.getValue(), loginUser.getId());
-            }
-        }).doOnError(error -> {
-            //如果AI生成代码出错，则保存错误信息到数据库
-            String errorMessage = error.getMessage();
-            chatHistoryService.addChatMessage(appId, errorMessage,
-                    ChatHistoryMessageTypeEnum.AI.getValue(), loginUser.getId());
-        });
+        //收集Ai相应的内容，并在完成后完成后保存记录到历史会话中
+        return streamHandlerExecutor.doExecute(contentFlux, chatHistoryService, appId, loginUser, enumByValue);
     }
 
     @Override
