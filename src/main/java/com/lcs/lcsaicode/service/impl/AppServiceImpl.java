@@ -7,6 +7,7 @@ import cn.hutool.core.util.RandomUtil;
 import cn.hutool.core.util.StrUtil;
 import com.lcs.lcsaicode.constant.AppConstant;
 import com.lcs.lcsaicode.core.AiCodeGeneratorFacade;
+import com.lcs.lcsaicode.core.builder.VueProjectBuilder;
 import com.lcs.lcsaicode.core.handler.StreamHandlerExecutor;
 import com.lcs.lcsaicode.exception.BusinessException;
 import com.lcs.lcsaicode.exception.ErrorCode;
@@ -57,6 +58,9 @@ public class AppServiceImpl extends ServiceImpl<AppMapper, App> implements AppSe
     private ChatHistoryService chatHistoryService;
     @Resource
     private StreamHandlerExecutor streamHandlerExecutor;
+    @Resource
+    private VueProjectBuilder vueProjectBuilder;
+
     /**
      * 聊天生成代码
      *
@@ -109,10 +113,19 @@ public class AppServiceImpl extends ServiceImpl<AppMapper, App> implements AppSe
         String codeGenType = app.getCodeGenType();
         String sourceDirName = codeGenType + "_" + appId;
         String sourceDirPath = AppConstant.CODE_OUTPUT_ROOT_DIR + "/" + sourceDirName;
+
         //6.检查路径是否存存在
         File sourceDir = new File(sourceDirPath);
         if (!sourceDir.exists() || !sourceDir.isDirectory()) {
             throw new BusinessException(ErrorCode.SYSTEM_ERROR, "应用代码路径不存在，请先生成应用");
+        }
+        //Vue 项目构建
+        if (codeGenType.equals(CodeGenTypeEnum.VUE_PROJECT.getValue())) {
+            boolean result = vueProjectBuilder.buildProject(sourceDirPath);
+            ThrowUtils.throwIf(!result, ErrorCode.SYSTEM_ERROR, "Vue 项目构建失败");
+            File distDir = new File(sourceDirPath, "dist");
+            ThrowUtils.throwIf(!distDir.exists() || !distDir.isDirectory(), ErrorCode.SYSTEM_ERROR, "Vue 项目构建失败");
+            sourceDir = distDir;
         }
         //7.复制文件到部署目录
         String deployDirName = AppConstant.CODE_DEPLOY_ROOT_DIR + File.separator + deployKey;
