@@ -35,6 +35,14 @@ public interface AppService extends IService<App> {
     String deployApp(Long appId, User loginUser);
 
     /**
+     * 生成应用截图，并且更新数据库
+     *
+     * @param appId
+     * @param webUrl
+     */
+    void generateAppScreenshotAsync(Long appId, String webUrl);
+
+    /**
      * 获取应用视图对象
      *
      * @param app

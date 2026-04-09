@@ -19,6 +19,7 @@ import com.lcs.lcsaicode.model.enums.CodeGenTypeEnum;
 import com.lcs.lcsaicode.model.vo.AppVO;
 import com.lcs.lcsaicode.model.vo.UserVO;
 import com.lcs.lcsaicode.service.ChatHistoryService;
+import com.lcs.lcsaicode.service.ScreenshotService;
 import com.lcs.lcsaicode.service.UserService;
 import com.mybatisflex.core.query.QueryWrapper;
 import com.mybatisflex.spring.service.impl.ServiceImpl;
@@ -60,6 +61,8 @@ public class AppServiceImpl extends ServiceImpl<AppMapper, App> implements AppSe
     private StreamHandlerExecutor streamHandlerExecutor;
     @Resource
     private VueProjectBuilder vueProjectBuilder;
+    @Resource
+    private ScreenshotService screenshotService;
 
     /**
      * 聊天生成代码
@@ -83,8 +86,7 @@ public class AppServiceImpl extends ServiceImpl<AppMapper, App> implements AppSe
         CodeGenTypeEnum enumByValue = CodeGenTypeEnum.getEnumByValue(app.getCodeGenType());
         ThrowUtils.throwIf(enumByValue == null, ErrorCode.PARAMS_ERROR, "代码生成类型错误");
         //添加用户消息到对话历史
-        chatHistoryService.addChatMessage(appId, userMessage,
-                ChatHistoryMessageTypeEnum.USER.getValue(), loginUser.getId());
+        chatHistoryService.addChatMessage(appId, userMessage, ChatHistoryMessageTypeEnum.USER.getValue(), loginUser.getId());
         //调用ai生成代码
         Flux<String> contentFlux = aiCodeGeneratorFacade.generateAndSaveCodeStream(userMessage, enumByValue, appId);
         //收集Ai相应的内容，并在完成后完成后保存记录到历史会话中
@@ -142,7 +144,34 @@ public class AppServiceImpl extends ServiceImpl<AppMapper, App> implements AppSe
         boolean update = this.updateById(appUpdate);
         ThrowUtils.throwIf(!update, ErrorCode.SYSTEM_ERROR, "更新数据库失败");
         //9.返回可访问的URL
-        return String.format("%s/%s", AppConstant.CODE_DEPLOY_HOST, deployKey);
+        String appDeployUrl = String.format("%s/%s", AppConstant.CODE_DEPLOY_HOST, deployKey);
+        //异步生成截图，并且更新数据库
+        generateAppScreenshotAsync(appId, appDeployUrl);
+        return appDeployUrl;
+    }
+
+    /**
+     * 异步生成应用封面截图，并且更新数据库
+     *
+     * @param appId
+     * @param webUrl
+     * @return
+     */
+    @Override
+    public void generateAppScreenshotAsync(Long appId, String webUrl) {
+        ThrowUtils.throwIf(appId == null || appId <= 0, ErrorCode.NOT_FOUND_ERROR, "应用ID不能为空");
+        ThrowUtils.throwIf(StrUtil.isEmpty(webUrl), ErrorCode.PARAMS_ERROR, "网页URL不能为空");
+        Thread.startVirtualThread(() -> {
+            //调用截图服务生成截图并上传
+            String screenshotUrl = screenshotService.generateAndUploadScreenshot(webUrl);
+            //更新数据库的封面
+            App appUpdate = new App();
+            appUpdate.setId(appId);
+            appUpdate.setCover(screenshotUrl);
+            appUpdate.setEditTime(LocalDateTime.now());
+            boolean result = this.updateById(appUpdate);
+            ThrowUtils.throwIf(!result, ErrorCode.SYSTEM_ERROR, "更新数据库失败");
+        });
     }
 
     /**
@@ -181,16 +210,7 @@ public class AppServiceImpl extends ServiceImpl<AppMapper, App> implements AppSe
         Long userId = appQueryRequest.getUserId();
         String sortField = appQueryRequest.getSortField();
         String sortOrder = appQueryRequest.getSortOrder();
-        return QueryWrapper.create()
-                .eq("id", id)
-                .like("appName", appName)
-                .like("cover", cover)
-                .like("initPrompt", initPrompt)
-                .eq("codeGenType", codeGenType)
-                .eq("deployKey", deployKey)
-                .eq("priority", priority)
-                .eq("userId", userId)
-                .orderBy(sortField, "ascend".equals(sortOrder));
+        return QueryWrapper.create().eq("id", id).like("appName", appName).like("cover", cover).like("initPrompt", initPrompt).eq("codeGenType", codeGenType).eq("deployKey", deployKey).eq("priority", priority).eq("userId", userId).orderBy(sortField, "ascend".equals(sortOrder));
     }
 
     /**
@@ -204,19 +224,14 @@ public class AppServiceImpl extends ServiceImpl<AppMapper, App> implements AppSe
         if (CollUtil.isEmpty(appList)) {
             return new ArrayList<>();
         }
-        Set<Long> userIdSet = appList.stream()
-                .map(App::getUserId)
-                .collect(Collectors.toSet());
-        Map<Long, UserVO> userVOMap = userService.listByIds(userIdSet).stream()
-                .map(user -> userService.getUserVO(user))
-                .collect(Collectors.toMap(UserVO::getId, userVO -> userVO));
-        List<AppVO> collect = appList.stream()
-                .map(app -> {
-                    AppVO appVO = getAppVO(app);
-                    UserVO userVO = userVOMap.get(app.getUserId());
-                    appVO.setUser(userVO);
-                    return appVO;
-                }).collect(Collectors.toList());
+        Set<Long> userIdSet = appList.stream().map(App::getUserId).collect(Collectors.toSet());
+        Map<Long, UserVO> userVOMap = userService.listByIds(userIdSet).stream().map(user -> userService.getUserVO(user)).collect(Collectors.toMap(UserVO::getId, userVO -> userVO));
+        List<AppVO> collect = appList.stream().map(app -> {
+            AppVO appVO = getAppVO(app);
+            UserVO userVO = userVOMap.get(app.getUserId());
+            appVO.setUser(userVO);
+            return appVO;
+        }).collect(Collectors.toList());
         return collect;
     }
 
