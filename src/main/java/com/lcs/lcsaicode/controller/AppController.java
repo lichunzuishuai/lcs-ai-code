@@ -3,6 +3,7 @@ package com.lcs.lcsaicode.controller;
 import cn.hutool.core.bean.BeanUtil;
 import cn.hutool.core.util.StrUtil;
 import cn.hutool.json.JSONUtil;
+import com.lcs.lcsaicode.ai.AiCodeGenTypeRoutingService;
 import com.lcs.lcsaicode.annotation.AuthCheck;
 import com.lcs.lcsaicode.common.BaseResponse;
 import com.lcs.lcsaicode.common.DeleteRequest;
@@ -55,6 +56,7 @@ public class AppController {
 
     @Resource
     private ProjectDownloadService projectDownloadService;
+
 
     /**
      * 聊天生成代码
@@ -154,24 +156,10 @@ public class AppController {
     @PostMapping("/add")
     public BaseResponse<Long> addApp(@RequestBody AppAddRequest appAddRequest, HttpServletRequest request) {
         ThrowUtils.throwIf(appAddRequest == null, ErrorCode.PARAMS_ERROR);
-        //校验参数
-        String initPrompt = appAddRequest.getInitPrompt();
-        ThrowUtils.throwIf(StrUtil.isBlank(initPrompt), ErrorCode.PARAMS_ERROR, "请输入应用初始化prompt");
         //获取登录用信息
         User loginUser = userService.getLoginUser(request);
-        //构造入库对象
-        App app = new App();
-        app.setUserId(loginUser.getId());
-        //属性拷贝
-        BeanUtils.copyProperties(appAddRequest, app);
-        //应用名称暂时为prompt前十二位
-        app.setAppName(initPrompt.substring(0, Math.min(initPrompt.length(), 12)));
-        //暂时设置为VUE_PROJECT类型
-        app.setCodeGenType(CodeGenTypeEnum.VUE_PROJECT.getValue());
-        //插入数据库
-        boolean result = appService.save(app);
-        ThrowUtils.throwIf(!result, ErrorCode.OPERATION_ERROR);
-        return ResultUtils.success(app.getId());
+        Long app = appService.createApp(appAddRequest, loginUser);
+        return ResultUtils.success(app);
     }
 
 

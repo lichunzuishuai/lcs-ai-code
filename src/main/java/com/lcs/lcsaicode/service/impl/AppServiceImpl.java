@@ -5,6 +5,7 @@ import cn.hutool.core.collection.CollUtil;
 import cn.hutool.core.io.FileUtil;
 import cn.hutool.core.util.RandomUtil;
 import cn.hutool.core.util.StrUtil;
+import com.lcs.lcsaicode.ai.AiCodeGenTypeRoutingService;
 import com.lcs.lcsaicode.constant.AppConstant;
 import com.lcs.lcsaicode.core.AiCodeGeneratorFacade;
 import com.lcs.lcsaicode.core.builder.VueProjectBuilder;
@@ -12,6 +13,7 @@ import com.lcs.lcsaicode.core.handler.StreamHandlerExecutor;
 import com.lcs.lcsaicode.exception.BusinessException;
 import com.lcs.lcsaicode.exception.ErrorCode;
 import com.lcs.lcsaicode.exception.ThrowUtils;
+import com.lcs.lcsaicode.model.dto.app.AppAddRequest;
 import com.lcs.lcsaicode.model.dto.app.AppQueryRequest;
 import com.lcs.lcsaicode.model.entity.User;
 import com.lcs.lcsaicode.model.enums.ChatHistoryMessageTypeEnum;
@@ -28,6 +30,7 @@ import com.lcs.lcsaicode.mapper.AppMapper;
 import com.lcs.lcsaicode.service.AppService;
 import jakarta.annotation.Resource;
 import lombok.extern.slf4j.Slf4j;
+import org.springframework.beans.BeanUtils;
 import org.springframework.stereotype.Service;
 import reactor.core.publisher.Flux;
 
@@ -63,7 +66,8 @@ public class AppServiceImpl extends ServiceImpl<AppMapper, App> implements AppSe
     private VueProjectBuilder vueProjectBuilder;
     @Resource
     private ScreenshotService screenshotService;
-
+    @Resource
+    private AiCodeGenTypeRoutingService aiCodeGenTypeRoutingService;
     /**
      * 聊天生成代码
      *
@@ -93,6 +97,42 @@ public class AppServiceImpl extends ServiceImpl<AppMapper, App> implements AppSe
         return streamHandlerExecutor.doExecute(contentFlux, chatHistoryService, appId, loginUser, enumByValue);
     }
 
+    /**
+     * 创建应用
+     *
+     * @param appAddRequest 应用创建请求
+     * @param loginUser     登录用户
+     * @return
+     */
+    @Override
+    public Long createApp(AppAddRequest appAddRequest,User loginUser) {
+        //校验参数
+        String initPrompt = appAddRequest.getInitPrompt();
+        ThrowUtils.throwIf(StrUtil.isBlank(initPrompt), ErrorCode.PARAMS_ERROR, "请输入应用初始化prompt");
+        //构造入库对象
+        App app = new App();
+        app.setUserId(loginUser.getId());
+        //属性拷贝
+        BeanUtils.copyProperties(appAddRequest, app);
+        //应用名称暂时为prompt前十二位
+        app.setAppName(initPrompt.substring(0, Math.min(initPrompt.length(), 12)));
+        //使用Ai智能选择代码生成类型
+        CodeGenTypeEnum codeGenTypeEnum = aiCodeGenTypeRoutingService.routeCodeGenType(initPrompt);
+        app.setCodeGenType(codeGenTypeEnum.getValue());
+        //插入数据库
+        boolean result = this.save(app);
+        ThrowUtils.throwIf(!result, ErrorCode.OPERATION_ERROR);
+        return app.getId();
+    }
+
+
+    /**
+     * 部署应用
+     *
+     * @param appId    应用Id
+     * @param loginUser 登录用户
+     * @return
+     */
     @Override
     public String deployApp(Long appId, User loginUser) {
         //1.参数校验
