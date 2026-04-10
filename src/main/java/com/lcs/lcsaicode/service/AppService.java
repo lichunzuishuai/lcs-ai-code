@@ -3,7 +3,6 @@ package com.lcs.lcsaicode.service;
 import com.lcs.lcsaicode.model.dto.app.AppAddRequest;
 import com.lcs.lcsaicode.model.dto.app.AppQueryRequest;
 import com.lcs.lcsaicode.model.entity.User;
-import com.lcs.lcsaicode.model.enums.CodeGenTypeEnum;
 import com.lcs.lcsaicode.model.vo.AppVO;
 import com.mybatisflex.core.query.QueryWrapper;
 import com.mybatisflex.core.service.IService;
