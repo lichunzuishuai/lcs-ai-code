@@ -59,21 +59,23 @@ public class AppController {
     /**
      * 聊天生成代码
      *
-     * @param appId
-     * @param userMessage
-     * @param request
+     * @param appId 应用id
+     * @param message 用户提示词
+     * @param request 请求
      * @return
      */
     @GetMapping(value = "chat/gen/code", produces = MediaType.TEXT_EVENT_STREAM_VALUE)
-    public Flux<ServerSentEvent<String>> chatGenCode(@RequestParam Long appId, @RequestParam String userMessage, HttpServletRequest request) {
+    public Flux<ServerSentEvent<String>> chatGenCode(@RequestParam Long appId,
+                                                     @RequestParam String message,
+                                                     HttpServletRequest request) {
         //参数校验
         ThrowUtils.throwIf(appId == null || appId <= 0, ErrorCode.PARAMS_ERROR);
-        ThrowUtils.throwIf(StrUtil.isBlank(userMessage), ErrorCode.PARAMS_ERROR, "请输入用户提示词");
+        ThrowUtils.throwIf(StrUtil.isBlank(message), ErrorCode.PARAMS_ERROR, "请输入用户提示词");
         //获取登录用信息
         User loginUser = userService.getLoginUser(request);
         ThrowUtils.throwIf(loginUser == null, ErrorCode.NOT_LOGIN_ERROR);
         //调用聊天生成代码
-        Flux<String> contentFlux = appService.chatToGenCode(appId, userMessage, loginUser);
+        Flux<String> contentFlux = appService.chatToGenCode(appId, message, loginUser);
         return contentFlux
                 .map(flux -> {
                     Map<String, String> wrapper = Map.of("d", flux);
