@@ -8,6 +8,8 @@ import com.lcs.lcsaicode.ai.model.MultiFileCodeResult;
 import com.lcs.lcsaicode.ai.model.message.AiResponseMessage;
 import com.lcs.lcsaicode.ai.model.message.ToolExecutedMessage;
 import com.lcs.lcsaicode.ai.model.message.ToolRequestMessage;
+import com.lcs.lcsaicode.constant.AppConstant;
+import com.lcs.lcsaicode.core.builder.VueProjectBuilder;
 import com.lcs.lcsaicode.core.parser.CodeParserExecutor;
 import com.lcs.lcsaicode.core.saver.CodeFileSaverExecutor;
 import com.lcs.lcsaicode.exception.BusinessException;
@@ -32,7 +34,8 @@ import java.io.File;
 public class AiCodeGeneratorFacade {
     @Resource
     private AiCodeGeneratorServiceFactory aiCodeGeneratorServiceFactory;
-
+    @Resource
+    private VueProjectBuilder vueProjectBuilder;
 
     /**
      * 统一入口：根据类型生成并保存代码
@@ -89,7 +92,7 @@ public class AiCodeGeneratorFacade {
             }
             case VUE_PROJECT -> {
                 TokenStream tokenStream = aiCodeGeneratorService.generateVueProjectCodeStream(appId, userMessage);
-                yield processTokenStream(tokenStream);
+                yield processTokenStream(tokenStream, appId);
             }
             default -> {
                 String message = "不支持的生成类型" + codeGenType.getValue();
@@ -104,7 +107,7 @@ public class AiCodeGeneratorFacade {
      * @param tokenStream TokenStream 对象
      * @return Flux<String> 流式响应
      */
-    private Flux<String> processTokenStream(TokenStream tokenStream) {
+    private Flux<String> processTokenStream(TokenStream tokenStream, Long appId) {
         return Flux.create(sink -> {
 //解释onPartialResponse：当 AI 生成代码时，会返回一个部分响应，这个部分响应会传递给 onPartialResponse 方法进行处理。
             tokenStream.onPartialResponse((String partialResponse) -> {
@@ -124,6 +127,9 @@ public class AiCodeGeneratorFacade {
                     })
 //解释onCompleteResponse：当 AI 响应完成时，会返回一个完整的响应，这个响应会传递给
                     .onCompleteResponse((ChatResponse response) -> {
+                        String projectPath = AppConstant.CODE_OUTPUT_ROOT_DIR + "/vue_project_" + appId;
+                       //执行Vue项目构建（同步执行，确保项目预览时已就绪）
+                        vueProjectBuilder.buildProject(projectPath);
                         sink.complete();
                     })
 //解释onError：当 AI 响应错误时，会返回一个错误信息，这个错误信息会传递给 onError 方法进行处理。
