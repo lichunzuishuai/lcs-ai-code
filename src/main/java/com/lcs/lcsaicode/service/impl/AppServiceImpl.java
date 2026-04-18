@@ -6,6 +6,7 @@ import cn.hutool.core.io.FileUtil;
 import cn.hutool.core.util.RandomUtil;
 import cn.hutool.core.util.StrUtil;
 import com.lcs.lcsaicode.ai.AiCodeGenTypeRoutingService;
+import com.lcs.lcsaicode.ai.AiCodeGenTypeRoutingServiceFactory;
 import com.lcs.lcsaicode.constant.AppConstant;
 import com.lcs.lcsaicode.core.AiCodeGeneratorFacade;
 import com.lcs.lcsaicode.core.builder.VueProjectBuilder;
@@ -67,7 +68,7 @@ public class AppServiceImpl extends ServiceImpl<AppMapper, App> implements AppSe
     @Resource
     private ScreenshotService screenshotService;
     @Resource
-    private AiCodeGenTypeRoutingService aiCodeGenTypeRoutingService;
+    private AiCodeGenTypeRoutingServiceFactory aiCodeGenTypeRoutingServiceFactory;
     /**
      * 聊天生成代码
      *
@@ -117,6 +118,7 @@ public class AppServiceImpl extends ServiceImpl<AppMapper, App> implements AppSe
         //应用名称暂时为prompt前十二位
         app.setAppName(initPrompt.substring(0, Math.min(initPrompt.length(), 12)));
         //使用Ai智能选择代码生成类型
+        AiCodeGenTypeRoutingService aiCodeGenTypeRoutingService = aiCodeGenTypeRoutingServiceFactory.createAiCodeGenTypeRoutingService();
         CodeGenTypeEnum codeGenTypeEnum = aiCodeGenTypeRoutingService.routeCodeGenType(initPrompt);
         app.setCodeGenType(codeGenTypeEnum.getValue());
         //插入数据库

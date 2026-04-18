@@ -23,6 +23,7 @@ import jakarta.annotation.Resource;
 import jakarta.servlet.http.HttpServletRequest;
 import jakarta.servlet.http.HttpServletResponse;
 import org.springframework.beans.BeanUtils;
+import org.springframework.cache.annotation.Cacheable;
 import org.springframework.http.MediaType;
 import org.springframework.http.codec.ServerSentEvent;
 import org.springframework.web.bind.annotation.*;
@@ -59,7 +60,7 @@ public class AppController {
     /**
      * 聊天生成代码
      *
-     * @param appId 应用id
+     * @param appId   应用id
      * @param message 用户提示词
      * @param request 请求
      * @return
@@ -232,6 +233,7 @@ public class AppController {
         return ResultUtils.success(appVO);
     }
 
+
     /**
      * 分页获取精选应用列表
      *
@@ -239,6 +241,12 @@ public class AppController {
      * @return 精选应用列表
      */
     @PostMapping("/good/list/page/vo")
+    //使用Spring Cache来缓存精选应用
+    @Cacheable(
+            value = "good_app_page",
+            key = "T(com.lcs.lcsaicode.utils.CacheKeyUtils).generateKey(#appQueryRequest)",
+            condition = "#appQueryRequest.pageNum <= 10"
+    )
     public BaseResponse<Page<AppVO>> listGoodAppVOByPage(@RequestBody AppQueryRequest appQueryRequest) {
         ThrowUtils.throwIf(appQueryRequest == null, ErrorCode.PARAMS_ERROR);
         // 限制每页最多 20 个

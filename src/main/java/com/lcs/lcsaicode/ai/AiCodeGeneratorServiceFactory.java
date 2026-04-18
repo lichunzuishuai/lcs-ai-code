@@ -7,6 +7,7 @@ import com.lcs.lcsaicode.exception.BusinessException;
 import com.lcs.lcsaicode.exception.ErrorCode;
 import com.lcs.lcsaicode.model.enums.CodeGenTypeEnum;
 import com.lcs.lcsaicode.service.ChatHistoryService;
+import com.lcs.lcsaicode.utils.SpringContextUtil;
 import dev.langchain4j.community.store.memory.chat.redis.RedisChatMemoryStore;
 import dev.langchain4j.data.message.ToolExecutionResultMessage;
 import dev.langchain4j.memory.chat.MessageWindowChatMemory;
@@ -27,12 +28,8 @@ import java.time.Duration;
 @Slf4j
 public class AiCodeGeneratorServiceFactory {
 
-    @Resource
+    @Resource(name = "openAiChatModel")
     private ChatModel chatModel;
-    @Resource
-    private StreamingChatModel openAiStreamingChatModel;
-    @Resource
-    private StreamingChatModel reasoningStreamingChatModel;
     @Resource
     private RedisChatMemoryStore redisChatMemoryStore;
     @Resource
@@ -98,25 +95,31 @@ public class AiCodeGeneratorServiceFactory {
         chatHistoryService.loadChatHistoryToMemory(appId, memory, 20);
         return switch (codeGenType) {
             // Vue 项目生成 ，使用推理模型和工具调用
-            case VUE_PROJECT -> AiServices.builder(AiCodeGeneratorService.class)
-                    .chatModel(chatModel)
-                    .streamingChatModel(reasoningStreamingChatModel)
-                    //根据id构建独立的聊天记忆
-                    .chatMemory(memory)
-                    .chatMemoryProvider(memoryId -> memory)
-                    .tools(toolManager.getAllTools())
-                    //处理工具调用幻觉问题
-                    .hallucinatedToolNameStrategy(request ->
-                            ToolExecutionResultMessage.from(request, "Error: there is no tool called " + request.name())
-                    )
-                    .build();
+            case VUE_PROJECT -> {
+                StreamingChatModel reasoningStreamingChatModel = SpringContextUtil.getBean("reasoningStreamingChatModelPrototype", StreamingChatModel.class);
+                yield AiServices.builder(AiCodeGeneratorService.class)
+                        .chatModel(chatModel)
+                        .streamingChatModel(reasoningStreamingChatModel)
+                        //根据id构建独立的聊天记忆
+                        .chatMemory(memory)
+                        .chatMemoryProvider(memoryId -> memory)
+                        .tools(toolManager.getAllTools())
+                        //处理工具调用幻觉问题
+                        .hallucinatedToolNameStrategy(request ->
+                                ToolExecutionResultMessage.from(request, "Error: there is no tool called " + request.name())
+                        )
+                        .build();
+            }
             //HTML和多文件生成，使用流式模型
-            case HTML, MULTI_FILE -> AiServices.builder(AiCodeGeneratorService.class)
-                    .chatModel(chatModel)
-                    .streamingChatModel(openAiStreamingChatModel)
-                    //根据id构建独立的聊天记忆
-                    .chatMemory(memory)
-                    .build();
+            case HTML, MULTI_FILE -> {
+                StreamingChatModel openAiStreamingChatModel = SpringContextUtil.getBean("streamingChatModelPrototype", StreamingChatModel.class);
+                yield AiServices.builder(AiCodeGeneratorService.class)
+                        .chatModel(chatModel)
+                        .streamingChatModel(openAiStreamingChatModel)
+                        //根据id构建独立的聊天记忆
+                        .chatMemory(memory)
+                        .build();
+            }
             default ->
                     throw new BusinessException(ErrorCode.SYSTEM_ERROR, "不支持的代码生成类型:" + codeGenType.getValue());
         };
