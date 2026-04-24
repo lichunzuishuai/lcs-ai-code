@@ -21,6 +21,8 @@ import com.lcs.lcsaicode.model.enums.ChatHistoryMessageTypeEnum;
 import com.lcs.lcsaicode.model.enums.CodeGenTypeEnum;
 import com.lcs.lcsaicode.model.vo.AppVO;
 import com.lcs.lcsaicode.model.vo.UserVO;
+import com.lcs.lcsaicode.monitor.MonitorContext;
+import com.lcs.lcsaicode.monitor.MonitorContextHolder;
 import com.lcs.lcsaicode.service.ChatHistoryService;
 import com.lcs.lcsaicode.service.ScreenshotService;
 import com.lcs.lcsaicode.service.UserService;
@@ -69,6 +71,7 @@ public class AppServiceImpl extends ServiceImpl<AppMapper, App> implements AppSe
     private ScreenshotService screenshotService;
     @Resource
     private AiCodeGenTypeRoutingServiceFactory aiCodeGenTypeRoutingServiceFactory;
+
     /**
      * 聊天生成代码
      *
@@ -92,10 +95,20 @@ public class AppServiceImpl extends ServiceImpl<AppMapper, App> implements AppSe
         ThrowUtils.throwIf(enumByValue == null, ErrorCode.PARAMS_ERROR, "代码生成类型错误");
         //添加用户消息到对话历史
         chatHistoryService.addChatMessage(appId, userMessage, ChatHistoryMessageTypeEnum.USER.getValue(), loginUser.getId());
+        // 设置监控上下文
+        MonitorContextHolder.setContext(MonitorContext.builder()
+                .userId(loginUser.getId().toString())
+                .appId(appId.toString())
+                .build());
         //调用ai生成代码
         Flux<String> contentFlux = aiCodeGeneratorFacade.generateAndSaveCodeStream(userMessage, enumByValue, appId);
         //收集Ai相应的内容，并在完成后完成后保存记录到历史会话中
-        return streamHandlerExecutor.doExecute(contentFlux, chatHistoryService, appId, loginUser, enumByValue);
+        return streamHandlerExecutor.doExecute(contentFlux, chatHistoryService, appId, loginUser, enumByValue)
+                //保存完成后清理监控上下文
+                .doFinally(signalType -> {
+                    //流结束时清理（无论成功/失败/取消）
+                    MonitorContextHolder.cleatContext();
+                });
     }
 
     /**
@@ -106,7 +119,7 @@ public class AppServiceImpl extends ServiceImpl<AppMapper, App> implements AppSe
      * @return
      */
     @Override
-    public Long createApp(AppAddRequest appAddRequest,User loginUser) {
+    public Long createApp(AppAddRequest appAddRequest, User loginUser) {
         //校验参数
         String initPrompt = appAddRequest.getInitPrompt();
         ThrowUtils.throwIf(StrUtil.isBlank(initPrompt), ErrorCode.PARAMS_ERROR, "请输入应用初始化prompt");
@@ -131,7 +144,7 @@ public class AppServiceImpl extends ServiceImpl<AppMapper, App> implements AppSe
     /**
      * 部署应用
      *
-     * @param appId    应用Id
+     * @param appId     应用Id
      * @param loginUser 登录用户
      * @return
      */

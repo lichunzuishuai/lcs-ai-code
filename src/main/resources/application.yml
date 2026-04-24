@@ -52,4 +52,12 @@ mybatis-flex:
 logging:
   level:
     com.lcs.lcsaicode.mapper: debug  # 设置 mapper 包的日志级别为 debug
-
+#监控
+management:
+  endpoints:
+    web:
+      exposure:
+        include: health,info,prometheus
+  endpoint:
+    health:
+      show-details: always
