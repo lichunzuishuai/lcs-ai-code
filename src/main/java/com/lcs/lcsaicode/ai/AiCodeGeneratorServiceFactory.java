@@ -105,7 +105,7 @@ public class AiCodeGeneratorServiceFactory {
                         .chatMemory(memory)
                         .chatMemoryProvider(memoryId -> memory)
                         .tools(toolManager.getAllTools())
-                        .maxSequentialToolsInvocations(20)  // 最多连续调用 20 次工具
+                        .maxSequentialToolsInvocations(30)  // 最多连续调用 20 次工具
                         .inputGuardrails(new PromptSafetyInputGuardrail())//添加输入护轨
                         // .outputGuardrails(new RetryOutputGuardrail()) // 添加输出护轨，为了流式输出，这里不使用
                         //处理工具调用幻觉问题

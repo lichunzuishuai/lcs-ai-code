@@ -16,8 +16,10 @@ import com.lcs.lcsaicode.exception.BusinessException;
 import com.lcs.lcsaicode.exception.ErrorCode;
 import com.lcs.lcsaicode.model.enums.CodeGenTypeEnum;
 import dev.langchain4j.model.chat.response.ChatResponse;
+import dev.langchain4j.model.chat.response.PartialToolCall;
 import dev.langchain4j.service.TokenStream;
 import dev.langchain4j.service.tool.ToolExecution;
+import dev.langchain4j.agent.tool.ToolExecutionRequest;
 import jakarta.annotation.Resource;
 import lombok.extern.slf4j.Slf4j;
 import org.springframework.stereotype.Service;
@@ -109,32 +111,35 @@ public class AiCodeGeneratorFacade {
      */
     private Flux<String> processTokenStream(TokenStream tokenStream, Long appId) {
         return Flux.create(sink -> {
-//解释onPartialResponse：当 AI 生成代码时，会返回一个部分响应，这个部分响应会传递给 onPartialResponse 方法进行处理。
             tokenStream.onPartialResponse((String partialResponse) -> {
                         AiResponseMessage aiResponseMessage = new AiResponseMessage(partialResponse);
                         sink.next(JSONUtil.toJsonStr(aiResponseMessage));
                     })
-//解释onPartialToolExecutionRequest：当 AI 调用工具时，会返回一个工具调用请求，这个请求会传递给
-// onPartialToolExecutionRequest 方法进行处理。
-                    .onPartialToolExecutionRequest((index, toolExecutionRequest) -> {
+                    // 处理工具调用信息
+                    .onPartialToolCall((PartialToolCall partialToolCall) -> {
+                        ToolExecutionRequest toolExecutionRequest = ToolExecutionRequest.builder()
+                                .id(partialToolCall.id())
+                                .name(partialToolCall.name())
+                                .arguments(partialToolCall.partialArguments())
+                                .build();
                         ToolRequestMessage toolRequestMessage = new ToolRequestMessage(toolExecutionRequest);
                         sink.next(JSONUtil.toJsonStr(toolRequestMessage));
                     })
-//解释onToolExecuted：当 AI 调用工具时，会返回一个工具执行结果，这个结果会传递给 onToolExecuted 方法进行处理。
+                    // 处理工具执行信息
                     .onToolExecuted((ToolExecution toolExecution) -> {
                         ToolExecutedMessage toolExecutedMessage = new ToolExecutedMessage(toolExecution);
                         sink.next(JSONUtil.toJsonStr(toolExecutedMessage));
                     })
-//解释onCompleteResponse：当 AI 响应完成时，会返回一个完整的响应，这个响应会传递给
+                    // 处理完整响应
                     .onCompleteResponse((ChatResponse response) -> {
                         String projectPath = AppConstant.CODE_OUTPUT_ROOT_DIR + "/vue_project_" + appId;
-                       //执行Vue项目构建（同步执行，确保项目预览时已就绪）
+                        // 同步执行构建，确保流结束前项目已就绪
                         vueProjectBuilder.buildProject(projectPath);
                         sink.complete();
                     })
-//解释onError：当 AI 响应错误时，会返回一个错误信息，这个错误信息会传递给 onError 方法进行处理。
+                    // 处理错误
                     .onError((Throwable error) -> {
-                        error.printStackTrace();
+                        log.error("TokenStream 流式输出失败, appId={}", appId, error);
                         sink.error(error);
                     })
                     .start();
