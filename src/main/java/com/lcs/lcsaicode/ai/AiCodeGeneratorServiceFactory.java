@@ -2,6 +2,7 @@ package com.lcs.lcsaicode.ai;
 
 import com.github.benmanes.caffeine.cache.Cache;
 import com.github.benmanes.caffeine.cache.Caffeine;
+import com.lcs.lcsaicode.ai.guardrail.PromptSafetyInputGuardrail;
 import com.lcs.lcsaicode.ai.tools.ToolManager;
 import com.lcs.lcsaicode.exception.BusinessException;
 import com.lcs.lcsaicode.exception.ErrorCode;
@@ -104,6 +105,9 @@ public class AiCodeGeneratorServiceFactory {
                         .chatMemory(memory)
                         .chatMemoryProvider(memoryId -> memory)
                         .tools(toolManager.getAllTools())
+                        .maxSequentialToolsInvocations(20)  // 最多连续调用 20 次工具
+                        .inputGuardrails(new PromptSafetyInputGuardrail())//添加输入护轨
+                        // .outputGuardrails(new RetryOutputGuardrail()) // 添加输出护轨，为了流式输出，这里不使用
                         //处理工具调用幻觉问题
                         .hallucinatedToolNameStrategy(request ->
                                 ToolExecutionResultMessage.from(request, "Error: there is no tool called " + request.name())
@@ -116,6 +120,8 @@ public class AiCodeGeneratorServiceFactory {
                 yield AiServices.builder(AiCodeGeneratorService.class)
                         .chatModel(chatModel)
                         .streamingChatModel(openAiStreamingChatModel)
+                        .inputGuardrails(new PromptSafetyInputGuardrail())//添加输入护轨
+                        // .outputGuardrails(new RetryOutputGuardrail()) // 添加输出护轨，为了流式输出，这里不使用
                         //根据id构建独立的聊天记忆
                         .chatMemory(memory)
                         .build();
